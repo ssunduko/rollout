@@ -42,6 +42,7 @@ import { loadScene, localRefs, renderHash, renderDir, rebuildIndex } from './lib
 import { loadTarget, targetLook } from './target.mjs';
 import { captureScene, captureSettings, checkMutations } from './capture.mjs';
 import { encodeFramesWebGif, webSettings } from './webmedia.mjs';
+import { isRecording, recordingHash, recordingSettings, renderRecording } from './recording.mjs';
 
 const FFMPEG = env('FFMPEG', 'ffmpeg');
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp' };
@@ -55,7 +56,7 @@ export const renderSettings = () => ({
 const dataUri = (file) => `data:${MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream'};base64,${fs.readFileSync(file).toString('base64')}`;
 
 export const isCapture = (scene) => scene.source === 'capture';
-export const sceneRefs = (scene) => (isCapture(scene) ? [] : [...new Set([...`${scene.markup}${scene.css ?? ''}`.matchAll(/scene:([a-z0-9-]+(?:--[a-z0-9-]+)?)/g)].map((m) => m[1]))]);
+export const sceneRefs = (scene) => (isCapture(scene) || isRecording(scene) ? [] : [...new Set([...`${scene.markup}${scene.css ?? ''}`.matchAll(/scene:([a-z0-9-]+(?:--[a-z0-9-]+)?)/g)].map((m) => m[1]))]);
 
 // The target a capture logs into: the scene's own, else its feature's
 // (input/<feature>/feature.json "target"), else CAPTURE_TARGET.
@@ -260,13 +261,18 @@ export async function renderScenes(ids, brand, { force = false, allowMutations =
     for (const id of order) {
       const scene = loadScene(id);
       const capture = isCapture(scene);
+      // a recording is a capture made earlier: it renders and lays out like one
+      const recording = isRecording(scene);
       const target = capture ? loadTarget(targetNameFor(scene)) : null;
+      const recSettings = recording ? recordingSettings() : null;
       const hash = capture
         ? captureHash(scene, target, capSettings, brand.cursor)
-        : renderHash({ ...scene, embeds: sceneRefs(scene).map((d) => result[d].hash) }, brand, kitSettings);
+        : recording
+          ? recordingHash(scene, recSettings)
+          : renderHash({ ...scene, embeds: sceneRefs(scene).map((d) => result[d].hash) }, brand, kitSettings);
       const dir = renderDir(hash);
       const meta = path.join(dir, 'render.json');
-      const entry = { hash, dir, still: path.join(dir, 'still.png'), gif: null, webGif: null, scene, kind: capture ? 'capture' : 'kit' };
+      const entry = { hash, dir, still: path.join(dir, 'still.png'), gif: null, webGif: null, scene, kind: capture || recording ? 'capture' : 'kit' };
       result[id] = entry;
 
       if (fs.existsSync(meta) && !force) {
@@ -284,7 +290,9 @@ export async function renderScenes(ids, brand, { force = false, allowMutations =
       const stills = Object.fromEntries(sceneRefs(scene).map((d) => [d, result[d].still]));
       const out = capture
         ? await captureScene(scene, target, dir, { allowMutations, log, cursor: brand.cursor })
-        : await renderKit(await kitBrowser(), scene, brand, kitSettings, dir, stills);
+        : recording
+          ? await renderRecording(scene, dir, recSettings)
+          : await renderKit(await kitBrowser(), scene, brand, kitSettings, dir, stills);
       entry.gif = out.gif ? path.join(dir, 'anim.gif') : null;
       entry.webGif = out.webGif ? path.join(dir, 'web.gif') : null;
       entry.size = out.size;
@@ -292,18 +300,18 @@ export async function renderScenes(ids, brand, { force = false, allowMutations =
       writeJson(meta, {
         scene: id,
         kind: entry.kind,
-        brand: capture ? null : brand.id,
-        brandHash: capture ? null : brand.hash,
-        target: capture ? target.name : null,
+        brand: capture || recording ? null : brand.id,
+        brandHash: capture || recording ? null : brand.hash,
+        target: capture ? target.name : recording ? 'recording' : null,
         hash,
         size: out.size,
         embeds: out.embeds ?? [],
-        settings: capture ? capSettings : kitSettings,
+        settings: capture ? capSettings : recording ? recSettings : kitSettings,
         gif: out.gif,
         webGif: Boolean(out.webGif),
         renderedAt: new Date().toISOString(),
       });
-      log(`  ${capture ? 'capture' : 'render '} ${id}  (${hash}) ${out.gif ? 'still+gif' : 'still'} in ${((Date.now() - t0) / 1000).toFixed(1)}s${capture ? `  [${target.name}]` : ''}`);
+      log(`  ${capture ? 'capture' : recording ? 'cut    ' : 'render '} ${id}  (${hash}) ${out.gif ? 'still+gif' : 'still'} in ${((Date.now() - t0) / 1000).toFixed(1)}s${capture ? `  [${target.name}]` : recording ? '  [recording]' : ''}`);
     }
   } finally {
     await browser?.close();

@@ -38,8 +38,9 @@ export function loadScene(id) {
   const file = sceneFile(id);
   if (!fs.existsSync(file)) throw new Error(`no scene ${id} (expected ${file})`);
   const spec = readJson(file);
-  // a capture scene is steps against the real app: no markup of its own
-  if (spec.source === 'capture') return { ...spec, id, dir: sceneDir(id), htmlFile: null, markup: '' };
+  // a capture scene is steps against the real app, a recording a span of
+  // frames already recorded: neither has markup of its own
+  if (spec.source === 'capture' || spec.source === 'recording') return { ...spec, id, dir: sceneDir(id), htmlFile: null, markup: '' };
   const htmlFile = path.join(sceneDir(id), spec.html ?? 'scene.html');
   if (!fs.existsSync(htmlFile)) throw new Error(`scene ${id}: ${path.relative(LIBRARY_DIR, htmlFile)} is missing`);
   return { ...spec, id, dir: sceneDir(id), htmlFile, markup: fs.readFileSync(htmlFile, 'utf8') };
@@ -96,9 +97,9 @@ export function rebuildIndex() {
         tags: s.tags ?? [],
         feature: s.feature ?? id.split('--')[0],
         size: s.size,
-        kind: s.source === 'capture' ? 'capture' : 'kit',
-        target: s.target ?? null,
-        animated: s.source === 'capture' || Boolean(s.animation?.duration),
+        kind: s.source === 'capture' || s.source === 'recording' ? 'capture' : 'kit',
+        target: s.source === 'recording' ? 'recording' : s.target ?? null,
+        animated: s.source === 'capture' || s.source === 'recording' || Boolean(s.animation?.duration),
         renders: {},
       };
     }

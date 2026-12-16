@@ -593,6 +593,10 @@ function timeMap(waits, t0, maxWaitMs) {
   };
 }
 
+// The PDF GIF's filter: crop, scale to width, fps, one optimised palette.
+export const gifFilter = (crop, width, fps) =>
+  `${crop},scale=${width}:-2:flags=lanczos,fps=${fps},split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle`;
+
 function encodeGif({ frames, t0, tEnd, waits, clip, k, settings, out }) {
   const dir = path.dirname(frames[0].file);
   const map = timeMap(waits, t0, settings.maxWaitMs);
@@ -617,7 +621,7 @@ function encodeGif({ frames, t0, tEnd, waits, clip, k, settings, out }) {
   execFileSync(
     FFMPEG,
     ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
-      '-vf', `${crop},scale=${width}:-2:flags=lanczos,fps=${settings.gifFps},split[a][b];[a]palettegen=max_colors=256:stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle`,
+      '-vf', gifFilter(crop, width, settings.gifFps),
       '-loop', '0', out],
     { stdio: ['ignore', 'inherit', 'inherit'] },
   );
@@ -625,7 +629,7 @@ function encodeGif({ frames, t0, tEnd, waits, clip, k, settings, out }) {
 }
 
 // "WxH" from a JPEG's start-of-frame marker — no process per frame.
-function jpegSize(buf) {
+export function jpegSize(buf) {
   let i = 2;
   while (i < buf.length) {
     if (buf[i] !== 0xff) return 'unknown';

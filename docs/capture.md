@@ -158,6 +158,46 @@ Render: `node pipeline/rollout.mjs scene <id>` (cached by content; `--force`
 re-captures after the app changed). Debug visibly: `CAPTURE_HEADLESS=false`;
 keep the raw frames and the frame list next to the GIF: `CAPTURE_DEBUG=1`.
 
+## 4. A recording scene: frames recorded earlier
+
+When the feature was already recorded — a feature video's take keeps every
+screencast frame and a `frames.json` listing them (`[{ "ts": <seconds>,
+"file": <jpg> }]`) — a scene can cut a span of that recording instead of
+capturing again. Nothing signs in and nothing in the app is touched; the
+render makes the same `still.png`, `anim.gif` and framed `web.gif` as a
+capture, and the pages lay it out as one (`pipeline/recording.mjs`).
+
+```json
+{
+  "title": "Reminder settings saved (from the feature video)",
+  "feature": "smart-scheduling",
+  "source": "recording",
+  "frames": "C:/path/to/take/frames.json",
+  "from": 63.5,
+  "to": 74.0,
+  "clip": { "x": 290, "y": 120, "width": 760, "height": 600 },
+  "stillAt": 73.5,
+  "web": { "clip": { "x": 290, "y": 120, "width": 640, "height": 367 } }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `frames` | the recording's `frames.json`, absolute or relative to the repo root; frames that moved with it are found in its `frames/` folder |
+| `from`, `to` | the span, in seconds after the first frame (a frame is only written when the page repaints, so read the times from `frames.json`, not the finished video) |
+| `clip` | a rect in frame pixels; the PDF GIF and the still. Aim for `aspect` 1.26, as for a capture |
+| `stillAt` | the still's moment (default `to`) |
+| `web.clip` | the web cut, frame pixels, brought to 1180×676's shape (width and centre kept). Default: the canvas's shape centred on `clip` |
+| `maxGapMs` | gaps between frames (nothing repainted) are shortened to this (default `RECORDING_MAX_GAP_MS`, 1500) |
+| `holdEnd` | ms the last frame is held (default 1200) |
+| `scale` | frame pixels per CSS pixel (default 1) |
+
+A recording is not re-rendered, so `replace`, `blur` and `hide` cannot reach
+it: every name in it must already be invented. Crop both cuts so nothing
+real is in them (a recording's sidebar or details panel often keeps a real
+phone number or account name). The hash covers the scene and `frames.json`,
+so a new take re-cuts on the next build.
+
 ## Live data: look, don't touch
 
 Captures run against a real account. Any step that sends, creates, edits or

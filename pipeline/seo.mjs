@@ -42,7 +42,15 @@ const WEAK_ANCHOR = /^(click here|here|read more|learn more|more|this|link|this 
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 export const keywordIn = (text, keyword) => Boolean(keyword) && ` ${norm(text)} `.includes(` ${norm(keyword)} `);
-const strip = (html) => String(html ?? '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
+// HTML entities back to characters, so lengths count what a reader sees
+// (sites write an apostrophe as &#x27; or &#39;); &amp; last, so it is decoded once.
+const NAMED = { nbsp: ' ', quot: '"', apos: "'", lt: '<', gt: '>' };
+const entities = (s) => s
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&(nbsp|quot|apos|lt|gt);/g, (_, n) => NAMED[n])
+  .replace(/&amp;/g, '&');
+const strip = (html) => entities(String(html ?? '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 
 // Title and description: lengths, the keyword, not the same text twice.
 export function checkMeta({ title, description, keyword, where = 'page', limits = SEO_LIMITS }) {

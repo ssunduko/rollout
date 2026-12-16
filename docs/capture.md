@@ -191,12 +191,33 @@ capture, and the pages lay it out as one (`pipeline/recording.mjs`).
 | `maxGapMs` | gaps between frames (nothing repainted) are shortened to this (default `RECORDING_MAX_GAP_MS`, 1500) |
 | `holdEnd` | ms the last frame is held (default 1200) |
 | `scale` | frame pixels per CSS pixel (default 1). The still is written at `CAPTURE_SCALE` (upscaled from the frames), so slides and pages draw it like a capture's |
+| `replace` | boxes painted over real values in the frames, each with invented text (below) |
 
-A recording is not re-rendered, so `replace`, `blur` and `hide` cannot reach
-it: every name in it must already be invented. Crop both cuts so nothing
-real is in them (a recording's sidebar or details panel often keeps a real
-phone number or account name). The hash covers the scene and `frames.json`,
-so a new take re-cuts on the next build.
+A recording is not re-rendered, so a capture's text `replace`, `blur` and
+`hide` cannot reach it. Instead `replace` paints over the frames: each entry
+is a box in frame pixels filled with `fill` (default: the colour of its
+top-left pixel) and, with `text`, the invented value drawn at its left,
+centred on its height:
+
+```json
+"replace": [
+  { "x": 805, "y": 211, "width": 130, "height": 20, "fill": "#fef7df",
+    "text": "Front Desk Assistant", "font": "brand/<brand>/fonts/Inter-Regular.ttf",
+    "size": 13, "color": "#1f1f1f", "from": 108.4, "to": 118 }
+]
+```
+
+`font` is a TTF or OTF file (repo-relative or absolute; default
+`RECORDING_FONT`), `size` its pixel size (default 0.7 of the box's height),
+`color` the text colour (default `#1f2937`). `from` and `to` (seconds) limit
+the entry to the frames painted in that window, for text that moves when the
+page scrolls: give one entry per position. Match the app's own font, size
+and colour (zoom in on a frame), and check the cuts close up: a box that
+shows is a defect. Every real name or number in either cut — inbox, agent,
+contact, phone number — is replaced with an invented one that fits the
+business (`memory/rules.md`, "Invented names in captures"); crop only what
+the section doesn't need. The hash covers the scene, `frames.json` and the
+fonts, so a new take re-cuts on the next build.
 
 ## Live data: look, don't touch
 

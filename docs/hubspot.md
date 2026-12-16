@@ -35,9 +35,53 @@ the user, in HubSpot.
 ```
 
 Images are files of the social pack (`output/<slug>/assets/social/`,
-`docs/social.md`), so `build <slug>` comes first. Either part may be left
-out. `fromName` may be set on the email; otherwise it is chosen when the
-email is created.
+`docs/social.md`), so `build <slug>` comes first — or, given as a path, any
+image under the output folder, such as an icon `icons make` wrote
+(`images/<brand>/solid/phone-forwarded-solid.png`, `docs/images.md`); never
+one outside it. Either part may be left out.
+
+An email may carry its sending settings — `fromName`, `replyToEmail`,
+`subscriptionTypeId`, `includeListIds`, `exclusionListIds` (HubSpot ids) —
+so its plan states exactly what will be created; any left out is chosen
+when it is created (or, on a clone, kept from the source). A list both
+included and excluded is refused.
+
+### Several emails, and clones
+
+`emails` instead of `email` makes several — an A/B pair, a version for
+members — each with a `key` (kebab-case; it names the email's files and its
+record) and its own name. Each is either written from scratch, as `email`
+above, or a **clone** of an email already in HubSpot. A clone is how a
+team's template is kept: HubSpot fixes an email's template when the email
+is created, so a new email can't take on an existing one's template,
+header, styles and footer — a clone has them all, and changes only the
+parts named:
+
+```json
+"emails": [
+  { "key": "a", "name": "Smart Scheduling v.A", "subject": "…", "headline": "…", "…": "…" },
+  {
+    "key": "members",
+    "cloneOf": 123456789012,
+    "name": "Smart Scheduling — members",
+    "subject": "…", "previewText": "…",
+    "includeListIds": [101], "exclusionListIds": [202],
+    "parts": [
+      { "part": "headline", "html": "<h1>Book meetings <span style=\"color:#1d94ef\">in the thread</span></h1>" },
+      { "part": "letter", "html": "<p>Hey, {{ personalization_token('contact.firstname', 'there') }}! …</p>" },
+      { "part": "row-1-icon", "image": "images/acme/solid/calendar-solid.png", "alt": "Calendar icon", "link": "https://…" },
+      { "part": "signoff", "text": "The Acme team" }
+    ]
+  }
+]
+```
+
+`part` names the source's part (module) as HubSpot's `GET_CONTENT` shows
+it; each gives its new `html`, `text`, or `image` (with `alt`, and
+optionally `link`). A clone has no `headline`, `intro`, `sections` or `cta`
+— those are a from-scratch email's — and at least one part. Every https
+link in a part's HTML and its `link` is tagged like the rest
+(`utm_content=<part>`).
 
 | | Limit | Notes |
 |---|---|---|
@@ -68,12 +112,20 @@ writes `output/<slug>/hubspot/`:
 
 | File | Holds |
 |---|---|
-| `email.json` | name, subject, preview text, from name, the image's HubSpot file, what blocks creating it |
-| `email.layout.json` | the email's content in HubSpot's email editor format: one 600px column — image, headline, intro, sections, the button in the brand's CTA colour, the footer with the unsubscribe links |
+| `email.json` | name, subject, preview text, from name, the settings, the image's HubSpot file, the **plan**, what blocks creating it — with `emails`, `emails/<key>.json` each |
+| `email.layout.json` | a from-scratch email's content in HubSpot's email editor format: one 600px column — image, headline, intro, sections, the button in the brand's CTA colour, the footer with the unsubscribe links (`emails/<key>.layout.json`; a clone has none) |
 | `posts.json` | each post: network, its final text with the tagged link, its length and limit, its image and file id |
-| `preview.html` | the email and the posts as they will read |
+| `preview.html` | the emails and the posts as they will read; a clone as its source, the settings it changes and each part in order |
 
 It lists, as `todo`, each image not in HubSpot yet.
+
+**The plan is the email's preview.** HubSpot's email tool has no dry run
+(social posts have one: `confirmed: false`), so what the user approves for
+an email is its plan, the exact steps that will create it: for one written
+from scratch, `create` with its settings and `content` from its layout;
+for a clone, `clone` from the source, `settings` (what it sets, and what it
+keeps from the source), and `parts` (each part's tagged HTML, text, or
+image with its HubSpot file). Then `record` and `verify`.
 
 ## Create (on approval)
 
@@ -82,7 +134,7 @@ node pipeline/rollout.mjs hubspot-check     # the token's account and scopes; fa
 node pipeline/rollout.mjs hubspot-assets <slug> --yes
 ```
 
-`hubspot-assets` uploads the email's and posts' images to HubSpot's File
+`hubspot-assets` uploads every image the emails (their parts' included) and the posts name to HubSpot's File
 Manager (public, not indexed, in `HUBSPOT_FILES_FOLDER`, default
 `/rollout/<slug>`), each once — files are recorded by content in
 `library/features/<slug>/hubspot.published.json`, so an unchanged image is
@@ -100,15 +152,25 @@ Three gates, each the user's:
    user's call.
 2. **Preview** (on approval): `hubspot-assets`, then HubSpot's own preview
    of each post — the same call with `confirmed: false` writes nothing —
-   and of the email's settings. The agent stops and shows them.
+   and each email's plan (below). The agent stops and shows them.
 3. **Create** (on approval of those previews): the identical calls with
-   `confirmed: true`. The email: a batch marketing email with the approved
-   from name, reply-to, subscription type, template (or blank) and lists,
-   its content from `email.layout.json`. Each post: a draft with its text
-   and image. Then each is recorded:
-   `hubspot-record <slug> --email <id> [--url <link>]` and
+   `confirmed: true`. An email written from scratch: a batch marketing
+   email with the approved from name, reply-to, subscription type, template
+   (or blank) and lists, its content from its layout. A clone: `CLONE` the
+   source, `UPDATE` the settings, then each part, as its plan says. Each
+   post: a draft with its text and image. Then each is recorded:
+   `hubspot-record <slug> --email <id> [--key <key>] [--url <link>]` and
    `hubspot-record <slug> --network LINKEDIN --guid <id> --channel <id> --url <link>`.
    Later builds show what was created beside each item.
+4. **Verify** each email: save what HubSpot returns for it — its content
+   (`GET_CONTENT`) and, for the settings, its details
+   (`GET_EMAIL_DETAILS`), merged into one JSON file — and run
+   `hubspot-verify <slug> <file> [--key <key>]`. It checks every setting
+   the answer names, every piece of the plan's text (split around
+   personalization tokens) and every image (by its uploaded file) against
+   HubSpot's copy, lists each difference and fails on any; a clean check
+   is recorded (`verifiedAt`). Fix a difference in HubSpot's draft — never
+   by changing the plan to match.
 
 Nothing is scheduled, published or sent by the pipeline or the agent.
 
@@ -173,6 +235,11 @@ session has (its marketing email and social tools).
   (Settings → Integrations → Connected Apps), sign in again with every
   permission ticked, and start a new session. Or make the list through the
   private app (above), or in HubSpot.
+- **Upload through `hubspot-assets` only.** It sends each file over the
+  API with its HubSpot folder as data. A folder path typed on a Git Bash
+  command line (`/rollout/…`) is turned into a Windows path
+  (`C:/Program Files/Git/rollout/…`) before any tool sees it, and the file
+  lands in a stray folder; the pipeline refuses such a path.
 - **A Developer API key does not help.** It belongs to a HubSpot developer
   account and manages app settings (webhooks, timeline events); it cannot
   read or write a portal's contacts, emails or lists. HubSpot's old

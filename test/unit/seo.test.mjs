@@ -279,3 +279,9 @@ test("auditHtml: heading levels in order, <main>, Open Graph and Twitter tags, a
   assert.ok(!has(/PodcastEpisode/));
 });
 
+
+test('auditHtml: entities in the head count as one character each', () => {
+  const desc = "Acme&#x27;s agent &amp; you&#39;re &quot;set&quot; &lt;now&gt;";
+  const r = auditHtml(`<html><head><title>T</title><meta name="description" content="${desc}"></head><body></body></html>`);
+  assert.equal(r.description, `Acme's agent & you're "set" <now>`);
+});

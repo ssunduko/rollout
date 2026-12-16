@@ -60,3 +60,43 @@ test('hubspot-record keeps the created email and each post, and the build shows 
   assert.match(cli(['hubspot-record', SLUG, '--network', 'LINKEDIN']).out, /a post needs --guid/);
   assert.match(cli(['hubspot-record', SLUG, '--email', '1', '--network', 'X', '--guid', 'g']).out, /separate calls/);
 });
+
+test('several emails: hubspot lists each with its plan file; hubspot-record takes --key; hubspot-verify checks a created email against its plan', () => {
+  const sidecar = path.join(SANDBOX, 'library', 'features', SLUG, 'hubspot.json');
+  const before = fs.readFileSync(sidecar, 'utf8');
+  const d = JSON.parse(before);
+  d.emails = [
+    { key: 'a', ...d.email },
+    { key: 'members', cloneOf: 42, name: 'Members launch', subject: 'Members: book meetings in the thread', previewText: 'Offer open times right in the conversation, with reminders sent for you.', parts: [{ part: 'headline', html: '<h1>Book meetings in the thread</h1>' }, { part: 'signoff', text: 'The Acme team' }] },
+  ];
+  delete d.email;
+  fs.writeFileSync(sidecar, JSON.stringify(d, null, 2));
+  try {
+    const r = cli(['hubspot', SLUG]);
+    assert.equal(r.code, 0, r.out);
+    assert.match(r.out, /hubspot {2}2 emails, 3 posts -> /);
+    assert.match(r.out, /email a "Book meetings without leaving the text thread" {2}-> .*emails[\\/]a\.layout\.json/);
+    assert.match(r.out, /email members "Members: book meetings in the thread" {2}clone of 42, 2 parts {2}-> .*emails[\\/]members\.json/);
+    assert.ok(fs.existsSync(out('emails', 'members.json')));
+
+    const rec = cli(['hubspot-record', SLUG, '--email', '77', '--key', 'members']);
+    assert.equal(rec.code, 0, rec.out);
+    assert.match(rec.out, /email members 77/);
+    assert.notEqual(cli(['hubspot-record', SLUG, '--email', '78', '--key', 'nope']).code, 0);
+
+    const file = path.join(SANDBOX, 'content.json');
+    fs.writeFileSync(file, JSON.stringify({ subject: 'Members: book meetings in the thread', widgets: { a: { html: '<h1>Book meetings in the thread</h1>' }, b: { text: 'The Acme team' } } }));
+    const ok = cli(['hubspot-verify', SLUG, file, '--key', 'members']);
+    assert.equal(ok.code, 0, ok.out);
+    assert.match(ok.out, /checked {2}2 texts, 0 images, subject/);
+    assert.match(ok.out, /ok {7}members reads as planned/);
+    fs.writeFileSync(file, JSON.stringify({ widgets: { a: { html: '<h1>Old headline</h1>' } } }));
+    const bad = cli(['hubspot-verify', SLUG, file, '--key', 'members']);
+    assert.notEqual(bad.code, 0);
+    assert.match(bad.out, /differs {2}headline: text not in HubSpot's copy: "Book meetings in the thread"/);
+    assert.match(bad.out, /FAIL {5}members: 2 differences from the plan/);
+    assert.match(cli(['hubspot-verify', SLUG]).out, /save what HubSpot returned/);
+  } finally {
+    fs.writeFileSync(sidecar, before);
+  }
+});

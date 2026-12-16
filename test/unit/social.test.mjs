@@ -118,6 +118,16 @@ test('validateSocial: unknown formats, long bodies, plain headlines', () => {
   assert.ok(r.warnings.includes('headline has no [highlighted] words'));
 });
 
+test('cover.hero: right by default, center on request, anything else refused', () => {
+  write({});
+  assert.equal(loadSocial(SLUG, brief, brand).cover.hero, 'right');
+  write({ cover: { hero: 'center' } });
+  assert.equal(loadSocial(SLUG, brief, brand).cover.hero, 'center');
+  assert.deepEqual(validateSocial(SLUG, brief, brand).errors, []);
+  write({ cover: { hero: 'left' } });
+  assert.match(validateSocial(SLUG, brief, brand).errors.join(), /cover.hero must be "right" or "center"/);
+});
+
 test('validateSocial: a load error becomes the error', () => {
   write({ slides: [{ section: 7 }] });
   assert.deepEqual(validateSocial(SLUG, brief, brand).errors, ['social.json slide 1: brief has no section 7']);

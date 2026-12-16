@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { recordingSpan, frameAt, defaultWebClip, fitWebClip, loadFrames, isRecording, recordingHash, recordingSettings } from '../../pipeline/recording.mjs';
+import { recordingSpan, replacementsFor, jpegPixFmt, frameAt, defaultWebClip, fitWebClip, loadFrames, isRecording, recordingHash, recordingSettings } from '../../pipeline/recording.mjs';
 import { isCapture, sceneRefs } from '../../pipeline/scenes.mjs';
 import { loadScene, sceneFile, rebuildIndex } from '../../pipeline/library.mjs';
 import { writeJson, readJson, LIBRARY_DIR } from '../../pipeline/env.mjs';
@@ -24,6 +24,28 @@ test('recordingSpan: the frame on screen at "from" opens it, later frames to "to
 test('recordingSpan: refuses an empty or backwards span', () => {
   assert.throws(() => recordingSpan(frames, { from: 2, to: 1, maxGapMs: 1500 }), /must be after/);
   assert.throws(() => recordingSpan(frames, { from: 1.5, to: 2.5, maxGapMs: 1500 }), /fewer than 2 frames/);
+});
+
+test('recordingSpan: each frame carries the time it was painted', () => {
+  assert.deepEqual(recordingSpan(frames, { from: 0.7, to: 4.1, maxGapMs: 1500 }).map((f) => f.t), [0.5, 1, 4]);
+});
+
+test('replacementsFor: those with no window, and those whose window holds the time', () => {
+  const always = { x: 0 };
+  const late = { x: 1, from: 8, to: 10 };
+  const early = { x: 2, to: 3 };
+  assert.deepEqual(replacementsFor([always, late, early], 2), [always, early]);
+  assert.deepEqual(replacementsFor([always, late, early], 8), [always, late]);
+  assert.deepEqual(replacementsFor(undefined, 1), []);
+});
+
+test('jpegPixFmt: the pixel format from the first component\'s sampling', () => {
+  // SOI, then a SOF0 for three components with the given luma sampling
+  const jpeg = (hv, n = 3) => Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 8, 0, 10, 0, 20, n, 1, hv, 0, 2, 0x11, 1, 3, 0x11, 1]);
+  assert.equal(jpegPixFmt(jpeg(0x22)), 'yuvj420p');
+  assert.equal(jpegPixFmt(jpeg(0x11)), 'yuvj444p');
+  assert.equal(jpegPixFmt(jpeg(0x21)), 'yuvj422p');
+  assert.equal(jpegPixFmt(jpeg(0x11, 1)), 'gray');
 });
 
 test('frameAt: the frame on screen at a moment', () => {

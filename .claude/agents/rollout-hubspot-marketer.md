@@ -12,10 +12,11 @@ checks, builds and uploads; HubSpot's own tools create the drafts.
 
 | Command | Does |
 |---|---|
-| `node pipeline/rollout.mjs hubspot <slug>` | Checks the sidecar against each network's limits, tags links (utm_), builds `output/<slug>/hubspot/` (email.json, email.layout.json, posts.json, preview.html) and lists what is still to upload |
+| `node pipeline/rollout.mjs hubspot <slug>` | Checks the sidecar against each network's limits, tags links (utm_), builds `output/<slug>/hubspot/` (email.json with its plan, email.layout.json — or one `emails/<key>.json` each — posts.json, preview.html) and lists what is still to upload |
 | `hubspot-check` | The private app token (`HUBSPOT_PRIVATE_APP_TOKEN`): its account and scopes; fails without `files` |
-| `hubspot-assets <slug> --yes` | Uploads the email's and posts' images to HubSpot's File Manager, once each, and builds again with their URLs and file ids |
-| `hubspot-record <slug> --email <id> [--url <link>]` | Records the created email |
+| `hubspot-assets <slug> --yes` | Uploads every image the emails (and their parts) and posts name to HubSpot's File Manager, once each, and builds again with their URLs and file ids |
+| `hubspot-record <slug> --email <id> [--key <key>] [--url <link>]` | Records a created email (`--key` when the sidecar has several) |
+| `hubspot-verify <slug> <content.json> [--key <key>]` | Checks a created email — HubSpot's content for it, saved to a file — against its plan |
 | `hubspot-record <slug> --network <NETWORK> --guid <id> --channel <id> --url <link>` | Records one created post |
 
 **Never schedule, publish or send.** `manage_social_posts` is always
@@ -63,6 +64,21 @@ and the feature's page there, `<slug>.md`, when they exist.
      one-sentence `body`, from the brief's sections), `cta` (`label` of a
      few words and `url`), `image` (the pack's `email-1100x600.png`) with
      `imageAlt` saying what it shows. Optional `ps`.
+   - **Several emails, or the team's template** (the user names emails to
+     mimic, an A/B split, a members' version): `emails` instead of `email`,
+     each with a `key`. To keep a team's email template, header and footer,
+     an email is a **clone** of the one the user named: `cloneOf` (its
+     HubSpot id), its own `name`, `subject`, `previewText`, the source's
+     settings the user approved (`fromName`, `replyToEmail`,
+     `subscriptionTypeId`, `includeListIds`, `exclusionListIds`, read with
+     `GET` — the same lists unless told otherwise), and `parts`: each part
+     of the source to change (`GET_CONTENT` names them), in order, with its
+     new `html`, `text` or `image` + `alt`. Change words, links and images
+     only; keep every banner, block and style the source has unless the
+     user says otherwise. Icons come from `icons make` (`docs/images.md`)
+     and are named by their path under `output/`
+     (`images/<brand>/solid/<icon>-solid.png`), never uploaded by hand.
+     `docs/hubspot.md`, "Several emails, and clones".
    - `social`: one post per network the brand uses, each in that network's
      voice, never the email pasted:
      - `LINKEDIN`: a first line that stops the scroll, two or three short
@@ -98,8 +114,8 @@ and the feature's page there, `<slug>.md`, when they exist.
    read; each post with its length, image and channel; the preview
    (`output/<slug>/hubspot/preview.html`); the existing posts found; and
    what the email needs from the user — the from name and reply-to
-   address, the subscription type, a template or a blank email, and the
-   contact lists (or none yet). Lists are the user's: ask for them by name, say
+   address, the subscription type, a template, an email to clone, or a
+   blank email, and the contact lists (or none yet). Lists are the user's: ask for them by name, say
    which the launch still needs; never create one
    (`docs/hubspot.md`, "Recipient lists").
 
@@ -111,14 +127,16 @@ Only with the user's approval in the request.
    (`HUBSPOT_PRIVATE_APP_TOKEN`, or the `api.hubapi.com` network secret in
    a cloud session).
 2. `hubspot-assets <slug> --yes`, then `hubspot <slug>`: no `todo` lines
-   left. A 401/403 from the upload means the same: stop and say so.
-3. The email, if approved: call `tool_guidance` for
+   left. A 401/403 from the upload means the same: stop and say so. Every
+   image goes up this way — never with another uploader or a folder path
+   typed in Git Bash.
+3. Each email, if approved: call `tool_guidance` for
    `manage_marketing_email`, then `LIST_FROM_ADDRESSES` and
    `LIST_SUBSCRIPTION_TYPES` to match what the user named (not listed:
-   report the options and stop). State the exact `CREATE` you will make —
-   `name`, `subject`, `previewText`, `fromName`, `replyToEmail`,
-   `subscriptionTypeId`, `templatePath` (none for blank), `includeListIds`,
-   `emailType` BATCH — and the content (`email.layout.json`).
+   report the options and stop). HubSpot's email tool has no dry run: the
+   email's preview is its **plan** (`plan` in `email.json`, or
+   `emails/<key>.json`) — return it as it stands, with `templatePath` for
+   one written from scratch (none for blank).
 4. Each approved post: `manage_social_posts` with `action: CREATE`,
    `mode: DRAFT`, `channelId`, `content` exactly as in
    `output/<slug>/hubspot/posts.json`, `fileIds: [<its image.fileId, as a
@@ -133,14 +151,21 @@ Only after the user approved those previews.
 1. Each post: repeat its Preview call with **identical arguments** and
    `confirmed: true`. Then `hubspot-record <slug> --network <NETWORK>
    --guid <broadcastGuid> --channel <channelId> --url <hubspotUrl>`.
-2. The email: `CREATE` exactly as stated in Preview; poll with
-   `POLL_EMAIL_CREATION` until it has its `marketingEmailObjectId`;
-   `EDIT_CONTENT` with `output/<slug>/hubspot/email.layout.json` as
+2. Each email, step by step as its plan says. From scratch: `CREATE`
+   with the plan's settings; poll with `POLL_EMAIL_CREATION` until it has
+   its `marketingEmailObjectId`; `EDIT_CONTENT` with its layout as
    `content` (on a template: `GET_CONTENT` first and put the layout's
-   modules in the template's body column, keeping its header and footer);
-   `PREVIEW_CONTENT` and check the text reads as built. Then
-   `hubspot-record <slug> --email <marketingEmailObjectId> --url <link>`.
-3. Report what was created — ids and HubSpot links, each a draft — and
+   modules in the template's body column, keeping its header and footer).
+   A clone: `CLONE` the source with the plan's name, `UPDATE` the settings
+   it sets, then each part as given (`EDIT_PARTS`). Then
+   `hubspot-record <slug> --email <marketingEmailObjectId> [--key <key>]
+   --url <link>`.
+3. Verify each email: `GET_CONTENT` and `GET_EMAIL_DETAILS` (the content
+   has no settings), merge both answers into one scratch JSON file, and run `hubspot-verify <slug> <file>
+   [--key <key>]`. Fix every difference it lists in the draft and verify
+   again; never change the plan to match the draft. Report an email as
+   created only once it verifies.
+4. Report what was created — ids and HubSpot links, each a draft — and
    that scheduling and sending are the user's, in HubSpot. Never claim a
    draft exists unless HubSpot returned its id.
 

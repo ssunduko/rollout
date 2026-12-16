@@ -17,10 +17,22 @@
 //   "scale"                     frame pixels per CSS pixel (default 1): the
 //                               scene's size is the clip divided by it; the
 //                               still is brought up to CAPTURE_SCALE
+//   "replace": [                real values painted over with invented ones
+//     { x, y, width, height,    the box, frame pixels; filled with "fill"
+//                               (default: the colour of its top-left pixel)
+//       text,                   drawn at the box's left, centred vertically
+//       from, to,               seconds; only frames on screen then (default:
+//                               all) — the time each frame was painted —
+//                               for text that moves when the page scrolls
+//       font, size, color }     a TTF/OTF file (repo-relative or absolute;
+//                               default RECORDING_FONT), px (default 0.7 of
+//                               the box's height), text colour (default #1f2937)
+//   ]
 //
-// Every name the frames show must already be invented: a recording is not
-// re-rendered, so `replace` and `blur` cannot reach it. Crop it (`clip`,
-// `web.clip`) so nothing real is in either cut.
+// A recording is not re-rendered, so a capture's text `replace` and `blur`
+// can't reach it: every real name or number the cuts show is painted over
+// with an invented one by "replace" (memory/rules.md, "Invented names in
+// captures"); crop only what is not needed.
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -70,8 +82,76 @@ export function recordingSpan(frames, { from, to, maxGapMs, holdEnd = 1200 }) {
     const start = Math.max(at(f), from);
     const end = i + 1 < kept.length ? at(kept[i + 1]) : to;
     const d = i + 1 < kept.length ? Math.min(max, end - start) : Math.min(max, Math.max(0, end - start)) + holdEnd / 1000;
-    return { file: f.file, d: Math.max(0.001, d) };
+    return { file: f.file, d: Math.max(0.001, d), t: at(f) };
   });
+}
+
+// The replacements that apply to a frame painted at t seconds (after the
+// first frame): those with no window, or whose window holds t.
+export function replacementsFor(replace, t) {
+  return (replace ?? []).filter((r) => (r.from ?? -Infinity) <= t && t <= (r.to ?? Infinity));
+}
+
+const fontPath = (r) => {
+  const f = r.font ?? env('RECORDING_FONT', '');
+  return f ? (path.isAbsolute(f) ? f : path.join(ROOT, f)) : '';
+};
+
+function checkReplace(scene, frame) {
+  for (const [i, r] of (scene.replace ?? []).entries()) {
+    const name = `replace[${i}]`;
+    checkClip(scene, r, frame, name);
+    if (r.text && !fontPath(r)) throw new Error(`scene ${scene.id}: ${name} has text but no font — set "font" or RECORDING_FONT`);
+    if (r.text && !fs.existsSync(fontPath(r))) throw new Error(`scene ${scene.id}: ${name} font ${fontPath(r)} is missing`);
+    if (r.fill != null && !/^#[0-9a-f]{6}$/i.test(r.fill)) throw new Error(`scene ${scene.id}: ${name} fill must be #rrggbb`);
+    if (r.color != null && !/^#[0-9a-f]{6}$/i.test(r.color)) throw new Error(`scene ${scene.id}: ${name} color must be #rrggbb`);
+  }
+}
+
+// The colour of one pixel of a frame, as #rrggbb.
+function pixelAt(file, x, y) {
+  const raw = execFileSync(FFMPEG, ['-loglevel', 'error', '-i', file, '-vf', `format=rgb24,crop=1:1:${x}:${y}`, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { stdio: ['ignore', 'pipe', 'inherit'] });
+  return '#' + [...raw.subarray(0, 3)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// The ffmpeg pixel format of a JPEG, from its first component's sampling
+// (SOF): a painted frame is written in its source's format, as ffmpeg's
+// concat list stops at a frame whose format differs from the first.
+export function jpegPixFmt(buf) {
+  let i = 2;
+  while (i + 11 < buf.length && buf[i] === 0xff) {
+    const marker = buf[i + 1];
+    if (marker >= 0xc0 && marker <= 0xc3) {
+      if (buf[i + 9] === 1) return 'gray';
+      return { 0x22: 'yuvj420p', 0x21: 'yuvj422p', 0x12: 'yuvj440p', 0x11: 'yuvj444p' }[buf[i + 11]] ?? 'yuvj420p';
+    }
+    i += 2 + buf.readUInt16BE(i + 2);
+  }
+  return 'yuvj420p';
+}
+
+// A copy of a frame with the replacements painted on it, in dir. Fonts and
+// text go through files in dir (ffmpeg runs there), so no path or text needs
+// escaping in the filter.
+function paintFrame(file, list, dir, n) {
+  const filters = list.map((r, i) => {
+    const fill = (r.fill ?? pixelAt(file, r.x, r.y)).slice(1);
+    const parts = [`drawbox=x=${r.x}:y=${r.y}:w=${r.width}:h=${r.height}:color=0x${fill}@1:t=fill`];
+    if (r.text) {
+      const font = `font-${n}-${i}${path.extname(fontPath(r))}`;
+      const text = `text-${n}-${i}.txt`;
+      fs.copyFileSync(fontPath(r), path.join(dir, font));
+      fs.writeFileSync(path.join(dir, text), r.text);
+      const size = r.size ?? Math.round(r.height * 0.7);
+      parts.push(`drawtext=fontfile=${font}:textfile=${text}:fontsize=${size}:fontcolor=0x${(r.color ?? '#1f2937').slice(1)}:x=${r.x}:y=${r.y}+(${r.height}-(ascent-descent))/2`);
+    }
+    return parts.join(',');
+  });
+  // a JPEG in the frame's own pixel format (jpegPixFmt)
+  const out = path.join(dir, `painted-${n}.jpg`);
+  // painted in RGB: drawbox works in YUV and would darken a full-range JPEG
+  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', file, '-vf', ['format=rgb24', ...filters].join(','), '-frames:v', '1', '-q:v', '1', '-pix_fmt', jpegPixFmt(fs.readFileSync(file)), out], { cwd: dir, stdio: ['ignore', 'inherit', 'inherit'] });
+  return out;
 }
 
 // The frame on screen at t seconds.
@@ -119,9 +199,12 @@ function checkClip(scene, clip, frame, name) {
 export function recordingHash(scene, settings) {
   const look = Object.fromEntries(Object.entries(scene).filter(([k]) => !['title', 'description', 'tags', 'feature', 'notes', 'forkedFrom', 'dir', 'htmlFile', 'markup', 'id'].includes(k)));
   const file = framesPath(scene);
-  return crypto.createHash('sha256')
+  const h = crypto.createHash('sha256')
     .update(JSON.stringify({ look, settings, web: webSettings() }))
-    .update(fs.existsSync(file) ? fs.readFileSync(file) : 'missing')
+    .update(fs.existsSync(file) ? fs.readFileSync(file) : 'missing');
+  // the fonts replacements are drawn in
+  for (const f of new Set((scene.replace ?? []).filter((r) => r.text).map(fontPath))) h.update(f && fs.existsSync(f) ? fs.readFileSync(f) : 'no font');
+  return h
     .update(fs.readFileSync(new URL(import.meta.url)))
     .digest('hex').slice(0, 16);
 }
@@ -138,10 +221,16 @@ export async function renderRecording(scene, dir, settings = recordingSettings()
   checkClip(scene, clip, frame, 'clip');
   const webClip = even(scene.web?.clip ? fitWebClip(scene.web.clip, frame) : defaultWebClip(clip, frame));
   checkClip(scene, webClip, frame, 'web.clip');
+  checkReplace(scene, frame);
 
   const span = recordingSpan(frames, { from: scene.from, to: scene.to, maxGapMs: scene.maxGapMs ?? settings.maxGapMs, holdEnd: scene.holdEnd });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'recording-'));
   try {
+    let painted = 0;
+    for (const [n, f] of span.entries()) {
+      const list = replacementsFor(scene.replace, f.t);
+      if (list.length) { f.file = paintFrame(f.file, list, tmp, n); painted++; }
+    }
     const list = path.join(tmp, 'frames.ffconcat');
     const q = (f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
     const lines = ['ffconcat version 1.0'];
@@ -152,15 +241,20 @@ export async function renderRecording(scene, dir, settings = recordingSettings()
     const crop = `crop=${clip.width}:${clip.height}:${clip.x}:${clip.y}`;
     const width = Math.min(settings.gifWidth, clip.width);
     execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-vf', gifFilter(crop, width, settings.gifFps), '-loop', '0', path.join(dir, 'anim.gif')], { stdio: ['ignore', 'inherit', 'inherit'] });
-    const still = frameAt(frames, scene.stillAt ?? scene.to);
+    const stillT = scene.stillAt ?? scene.to;
+    const stillFrame = frameAt(frames, stillT);
+    const stillList = replacementsFor(scene.replace, stillFrame.ts - frames[0].ts);
+    const still = stillFrame.file;
+    const stillFile = stillList.length ? paintFrame(still, stillList, tmp, 'still') : still;
     const up = (settings.stillScale ?? 1) / (scene.scale ?? 1);
     const stillFilter = up > 1 ? `${crop},scale=${Math.round(clip.width * up)}:${Math.round(clip.height * up)}:flags=lanczos` : crop;
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', still.file, '-vf', stillFilter, '-frames:v', '1', path.join(dir, 'still.png')], { stdio: ['ignore', 'inherit', 'inherit'] });
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', stillFile, '-vf', stillFilter, '-frames:v', '1', path.join(dir, 'still.png')], { stdio: ['ignore', 'inherit', 'inherit'] });
     await encodeWebGif({ list, crop: webClip, out: path.join(dir, 'web.gif') });
+    var paintedFrames = painted;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
   const scale = scene.scale ?? 1;
-  writeJson(path.join(dir, 'capture.json'), { recording: framesPath(scene), frame, clip, webClip, span: [scene.from, scene.to], frames: span.length });
+  writeJson(path.join(dir, 'capture.json'), { recording: framesPath(scene), frame, clip, webClip, span: [scene.from, scene.to], frames: span.length, replaced: paintedFrames });
   return { size: { width: Math.round(clip.width / scale), height: Math.round(clip.height / scale) }, gif: true, webGif: true };
 }

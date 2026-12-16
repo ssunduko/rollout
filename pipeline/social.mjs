@@ -79,6 +79,8 @@ export function loadSocial(slug, brief, brand) {
     // signature reads as part of the same campaign
     signature: raw.signature ?? null,
     podcast: { play: raw.podcast?.play ?? [0.5, 0.5] },
+    // where the cover puts the hero: against the right edge (the default) or centred
+    cover: { hero: raw.cover?.hero ?? 'right' },
     slides,
     formats: raw.formats ?? Object.keys(SOCIAL_FORMATS),
   };
@@ -116,6 +118,7 @@ export function validateSocial(slug, brief, brand) {
   if (!(Array.isArray(play) && play.length === 2 && play.every((n) => typeof n === 'number' && n >= 0 && n <= 1))) {
     errors.push('podcast.play must be [x, y], the centre of the play button as fractions of the card');
   }
+  if (!['right', 'center'].includes(social.cover.hero)) errors.push('cover.hero must be "right" or "center"');
   if (!/\[[^\]]+\]/.test(social.headline)) warnings.push('headline has no [highlighted] words');
   for (const f of social.formats) if (!SOCIAL_FORMATS[f]) errors.push(`formats: unknown format "${f}" (${Object.keys(SOCIAL_FORMATS).join(', ')})`);
   return { errors, warnings };
@@ -138,13 +141,13 @@ function cropStill(still, crop, tmp, name) {
 const src = (file) => pathToFileURL(file).href;
 const logo = (b) => `<div class="logo">${b.logo.primary}</div>`;
 const pill = (text) => `<div class="pill">${e(text)}</div>`;
-const hero = (img) => `<img class="hero" src="${src(img.hero)}" alt="">`;
+const hero = (img, cls = '') => `<img class="hero${cls ? ` ${cls}` : ''}" src="${src(img.hero)}" alt="">`;
 const headline = (h, fit, opts) => `<h1 class="headline" data-fit="${fit}">${twoTone(h, opts)}</h1>`;
 const pad2 = (n) => String(n).padStart(2, '0');
 
 const LAYOUTS = {
   cover: (s, b, img) => `<div class="band"></div>${logo(b)}${pill(s.pill)}
-<div class="text">${headline(s.headline, 420)}</div>${hero(img)}
+<div class="text">${headline(s.headline, 420)}</div>${hero(img, s.cover.hero === 'center' ? 'center' : '')}
 <div class="foot"><span>${e(b.websiteLabel)}</span><span class="swipe">${s.slides.length} ways it helps <b>→</b></span></div>`,
   slide: (s, b, img, i) => `${logo(b)}<div class="count"><b>${pad2(i + 1)}</b> / ${pad2(s.slides.length)}</div>
 <div class="text"><div class="eyebrow">${e(s.name)}</div>${headline(s.slides[i].title, 250)}${s.slides[i].body ? `<p class="body" data-fit="120">${e(s.slides[i].body)}</p>` : ''}</div>
@@ -185,6 +188,7 @@ html,body{background:transparent}
 .f-cover .text{left:72px;right:72px;top:200px}
 .f-cover .headline{font-size:104px}
 .f-cover .hero{right:0;bottom:104px;width:860px}
+.f-cover .hero.center{right:auto;left:50%;transform:translateX(-50%)}
 .f-cover .foot{left:72px;right:72px;bottom:52px;font-size:28px}
 .f-cover .swipe{color:var(--primary);font-weight:600}
 

@@ -44,7 +44,7 @@ test('a recording scene renders a still, a GIF and a framed web cut, and is reus
   const e = out['rec-int--span'];
   assert.equal(e.kind, 'capture');
   assert.deepEqual(e.size, { width: 400, height: 300 });
-  assert.equal(size(e.still), '400,300');
+  assert.equal(size(e.still), '800,600'); // at CAPTURE_SCALE (2), like a capture's still
   assert.equal(size(e.gif), '400,300');
   assert.equal(size(e.webGif), '1180,676');
   assert.ok(frameCount(e.gif) > 10, 'the GIF animates');

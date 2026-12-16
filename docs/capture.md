@@ -190,7 +190,7 @@ capture, and the pages lay it out as one (`pipeline/recording.mjs`).
 | `web.clip` | the web cut, frame pixels, brought to 1180×676's shape (width and centre kept). Default: the canvas's shape centred on `clip` |
 | `maxGapMs` | gaps between frames (nothing repainted) are shortened to this (default `RECORDING_MAX_GAP_MS`, 1500) |
 | `holdEnd` | ms the last frame is held (default 1200) |
-| `scale` | frame pixels per CSS pixel (default 1) |
+| `scale` | frame pixels per CSS pixel (default 1). The still is written at `CAPTURE_SCALE` (upscaled from the frames), so slides and pages draw it like a capture's |
 
 A recording is not re-rendered, so `replace`, `blur` and `hide` cannot reach
 it: every name in it must already be invented. Crop both cuts so nothing

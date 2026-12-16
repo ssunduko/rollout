@@ -15,7 +15,8 @@
 //   "holdEnd"                   ms the last frame is held (default 1200)
 //   "web": { "clip": {...} }    the web cut, frame pixels; optional (below)
 //   "scale"                     frame pixels per CSS pixel (default 1): the
-//                               scene's size is the clip divided by it
+//                               scene's size is the clip divided by it; the
+//                               still is brought up to CAPTURE_SCALE
 //
 // Every name the frames show must already be invented: a recording is not
 // re-rendered, so `replace` and `blur` cannot reach it. Crop it (`clip`,
@@ -36,7 +37,9 @@ export const isRecording = (scene) => scene.source === 'recording';
 
 export const recordingSettings = () => {
   const c = captureSettings();
-  return { gifFps: c.gifFps, gifWidth: c.gifWidth, maxGapMs: envNumber('RECORDING_MAX_GAP_MS', 1500) };
+  // the still is written at CAPTURE_SCALE, like a capture's, so pages and
+  // slides that draw a still at its pixel size show both alike
+  return { gifFps: c.gifFps, gifWidth: c.gifWidth, stillScale: c.scale, maxGapMs: envNumber('RECORDING_MAX_GAP_MS', 1500) };
 };
 
 export const framesPath = (scene) => (path.isAbsolute(scene.frames) ? scene.frames : path.join(ROOT, scene.frames));
@@ -150,7 +153,9 @@ export async function renderRecording(scene, dir, settings = recordingSettings()
     const width = Math.min(settings.gifWidth, clip.width);
     execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list, '-vf', gifFilter(crop, width, settings.gifFps), '-loop', '0', path.join(dir, 'anim.gif')], { stdio: ['ignore', 'inherit', 'inherit'] });
     const still = frameAt(frames, scene.stillAt ?? scene.to);
-    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', still.file, '-vf', crop, '-frames:v', '1', path.join(dir, 'still.png')], { stdio: ['ignore', 'inherit', 'inherit'] });
+    const up = (settings.stillScale ?? 1) / (scene.scale ?? 1);
+    const stillFilter = up > 1 ? `${crop},scale=${Math.round(clip.width * up)}:${Math.round(clip.height * up)}:flags=lanczos` : crop;
+    execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', still.file, '-vf', stillFilter, '-frames:v', '1', path.join(dir, 'still.png')], { stdio: ['ignore', 'inherit', 'inherit'] });
     await encodeWebGif({ list, crop: webClip, out: path.join(dir, 'web.gif') });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

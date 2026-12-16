@@ -52,8 +52,15 @@ later rollouts, so make clean, well-tagged scenes.
    conversation or page around the feature, as a reader would see it, not a
    close-up of one card. Paint every real name or number left in the cuts
    (inboxes, agents, contacts, phone numbers) with invented ones (`replace`,
-   `docs/capture.md`, section 4) rather than cropping the context away, then
-   go to step 5.
+   `docs/capture.md`, section 4) rather than cropping the context away.
+   **Never assume a recording cuts instantly**: read the timestamps in
+   `frames.json` and look at every frame around a change (a scroll, a
+   transition, a panel opening). A painted value that moves must be followed
+   frame by frame, with one `replace` entry per moving frame at that frame's
+   position and time window, or the span must start after the motion ends.
+   Then make a contact sheet of every frame in the span, zoom in where the
+   boxes sit, and confirm that no real value shows in any frame and that no
+   box lands on a frame outside its window. Then go to step 5.
 2. **Probe.** `node pipeline/rollout.mjs probe <target> --open <path>`
    (no leading slash in Git Bash). Read `probe.png` and `probe.json`. To see a
    later state (a menu open), write the steps to a scratch JSON and pass

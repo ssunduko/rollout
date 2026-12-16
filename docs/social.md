@@ -40,6 +40,7 @@ PNGs are rendered at `STILL_SCALE` (default 2), so a 1080×1350 slide is a
   "signature": { "crop": [0.1, 0, 0.6, 0.5] },
   "button": "See how it works",
   "podcast": { "play": [0.5, 0.5] },
+  "cover": { "hero": "center" },
   "slides": [
     { "section": 0, "title": "Offer [open times] without leaving the thread", "panel": { "crop": [0, 0, 1, 0.8] } }
   ]
@@ -55,6 +56,7 @@ PNGs are rendered at `STILL_SCALE` (default 2), so a 1080×1350 slide is a
 | `hero` | brief `hero.scene` | The composition every wide format and the cover show. It must carry the feature's core idea (the visual designer's hero rules) |
 | `signature` | the hero | `{ "crop": [x, y, width, height] }` of the hero still (preferred: the campaign's own image), or a kit scene id, 224×159, transparent |
 | `podcast.play` | `[0.5, 0.5]` | The play button's centre, fractions of the card: put it on a quiet part of the hero, never over text |
+| `cover.hero` | `"right"` | Where the cover puts the hero composition: `"right"`, against the right edge, or `"center"`, centred with even margins, for a composition that is meant to be seen whole |
 | `slides[]` | one per section | `section` is the brief section index |
 | `slides[].title` | the section title | A short title, 60 characters at most, with one or two `[accent]` runs |
 | `slides[].body` | none | Only when a slide needs one line under its title; 140 characters at most |

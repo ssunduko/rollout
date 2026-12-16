@@ -157,7 +157,7 @@ unless its own `NEWS_*` keys are set ([news.md](news.md), "Configuration").
 | `targets/<name>.json` | `profiles/<name>/` | a person, once per app | `target.mjs`, `capture.mjs` | app URL, sign-in, viewport, hide/blur/block, secrets (as `env:` refs) |
 | `input/<slug>/feature.json` | `feature.md`, `assets/` | a person (from the template) | agents, `brief.mjs` | name, status, audience, section count, overrides, asset list |
 | `library/features/<slug>/brief.json` | the feature's scenes | copywriter agent | `onepager.mjs`, `webpage.mjs` | all copy, which scene illustrates what, the one-pager's footer links |
-| `library/scenes/<id>/scene.json` | (`scene.html` for kit scenes) | visual-designer agent | `scenes.mjs`, `capture.mjs` | capture: target, start, setup, steps, clip · kit: size, animation · both: still moment, tags |
+| `library/scenes/<id>/scene.json` | (`scene.html` for kit scenes) | visual-designer agent | `scenes.mjs`, `capture.mjs` | capture: target, start, setup, steps, clip · recording: frames, from, to, clip · kit: size, animation · both: still moment, tags |
 | `library/renders/<hash>/render.json` | `still.png`, `anim.gif`, `web.gif` (captures) | `scenes.mjs` | `library.mjs` | which scene, which brand, settings, when |
 | `library/features/<slug>/social.json` | the feature's scenes | visual-designer agent | `social.mjs` | the social pack: slide title accents, crops, the signature's crop of the hero, the podcast play button's place ([social.md](social.md)) |
 | `library/features/<slug>/help.json` | the feature's scenes | help-writer agent | `help.mjs`, `helpcenter.mjs` | the help article as blocks; which live article it updates ([help.md](help.md)) |
@@ -291,6 +291,7 @@ components, one rollout as a sequence) are in [`c4/`](c4/README.md).
 | `pipeline/kit/` | scene kit CSS and seekable runtime |
 | `pipeline/onepager.mjs` | brief → paginated HTML → PDF; logo, website, phone and the brief's links clickable |
 | `pipeline/webpage.mjs` | brief + brand `web` block → the site's feature-page layout + page.json |
+| `pipeline/recording.mjs` | recording scenes: a span of frames recorded earlier (a feature video's take) cut into the same still, GIF and web cut as a capture, with no browser |
 | `pipeline/webmedia.mjs` | the web cut format: framed 1180×676 GIFs (from capture frames, or fitted); the framed help-article images. The frame overlay is drawn on a canvas and cached, versioned, in the temp folder |
 | `pipeline/social.mjs` | social.json + brief + renders → the social pack (cover, carousel, thumbnails, email and signature images) |
 | `pipeline/help.mjs` | help.json + brand `help` block → the help article's HTML body, preview and images |

@@ -43,10 +43,11 @@
 //   node pipeline/rollout.mjs video-plan <slug>                     check library/features/<slug>/video.json against the collection
 //   node pipeline/rollout.mjs video-site-assets <slug> --yes        upload the video page's images to the site's assets
 //   node pipeline/rollout.mjs video-site-record <slug> <itemId>     after the video page is built: record it (video.published.json)
-//   node pipeline/rollout.mjs hubspot <slug>                        the launch email and social posts (library/features/<slug>/hubspot.json) -> output/<slug>/hubspot/
+//   node pipeline/rollout.mjs hubspot <slug>                        the launch email(s) and social posts (library/features/<slug>/hubspot.json) -> output/<slug>/hubspot/
 //   node pipeline/rollout.mjs hubspot-check                         check the private app token (HUBSPOT_PRIVATE_APP_TOKEN): its account and scopes
 //   node pipeline/rollout.mjs hubspot-assets <slug> --yes           upload the email's and posts' images to HubSpot's File Manager (only on the user's approval)
-//   node pipeline/rollout.mjs hubspot-record <slug> --email <id> [--url <link>] | --network <NETWORK> --guid <id> [--channel <id>] [--url <link>]
+//   node pipeline/rollout.mjs hubspot-record <slug> --email <id> [--key <key>] [--url <link>] | --network <NETWORK> --guid <id> [--channel <id>] [--url <link>]
+//   node pipeline/rollout.mjs hubspot-verify <slug> <content.json> [--key <key>]   check a created email (HubSpot's content, saved to a file) against its plan
 //                                                                    after the agent created them in HubSpot (drafts): record their ids
 //   node pipeline/rollout.mjs changelog <slug>                      the changelog entry (library/features/<slug>/changelog.json) -> output/<slug>/changelog/
 //   node pipeline/rollout.mjs changelog-check                       check the changelog connection; its entries by status and the labels they use
@@ -110,7 +111,7 @@ import { auditHtml, featureJsonLd, episodeJsonLd, seoLimits } from './seo.mjs';
 import { searchIcons, writeImages, LOOKS, lucideVersion } from './icons.mjs';
 import { PAGE_TYPES, schemaContext, templateCode, pageJsonLd, faqFromHtml, validateJsonLd, nodesOf, fillTemplate, ITEM_FIELDS, unresolvedReferences, duplicateNodes, ownerOf, ownedByRollout } from './schema.mjs';
 import { withBrowser } from './chrome.mjs';
-import { loadHubspot, validateHubspot, buildHubspot, tokenInfo, canUpload, uploadHubspotAssets, recordCreated, hubspotDir } from './hubspot.mjs';
+import { loadHubspot, validateHubspot, buildHubspot, tokenInfo, canUpload, uploadHubspotAssets, recordCreated, verifyEmail, hubspotDir } from './hubspot.mjs';
 import { loadNews, buildNews, newsService, matchItems, publishNews, readNewsRecord, newsLiveDir, newsRecordFile } from './news.mjs';
 import { loadChangelog, buildChangelog, changelogService, matchEntries, publishChangelog, readChangelogRecord, changelogLiveDir, changelogRecordFile } from './changelog.mjs';
 
@@ -855,8 +856,12 @@ const commands = {
   hubspot() {
     const slug = assertSlug(args[0]);
     if (!loadHubspot(slug)) throw new Error(`no library/features/${slug}/hubspot.json — ask the hubspot marketer to write it (docs/hubspot.md)`);
-    const { dir, email, posts, blockers } = buildHubspot({ slug, brand: brandForFeature(slug) });
-    if (email) console.log(`  email    "${email.subject}"  -> ${rel(path.join(dir, 'email.layout.json'))}`);
+    const { dir, emails, posts, blockers } = buildHubspot({ slug, brand: brandForFeature(slug) });
+    for (const m of emails) {
+      const file = m.key === 'email' && emails.length === 1 && !loadHubspot(slug).emails ? 'email' : `emails/${m.key}`;
+      const what = m.kind === 'clone' ? `clone of ${m.cloneOf}, ${m.plan.find((s) => s.step === 'parts').parts.length} parts  -> ${rel(path.join(dir, `${file}.json`))}` : `-> ${rel(path.join(dir, `${file}.layout.json`))}`;
+      console.log(`  ${m.key === 'email' ? 'email   ' : `email ${m.key}`} "${m.subject}"  ${what}${m.created ? `  (created ${m.created.id})` : ''}`);
+    }
     for (const p of posts) console.log(`  ${p.network.padEnd(9)} ${p.length}/${p.limit} characters${p.image ? `  ${p.image.file}` : ''}`);
     blockers.forEach((b) => console.log(`  todo     ${b}`));
     console.log(`  preview  ${rel(path.join(dir, 'preview.html'))}`);
@@ -882,15 +887,27 @@ const commands = {
   'hubspot-record'() {
     const slug = assertSlug(args[0]);
     // one call per created item: the email, or one post with its channel and link
-    const email = option('--email') ? { id: option('--email'), url: option('--url') } : null;
+    const email = option('--email') ? { id: option('--email'), url: option('--url'), key: option('--key') ?? 'email' } : null;
     const network = option('--network');
     const post = network ? { network: network.toUpperCase(), guid: option('--guid'), channel: option('--channel'), url: option('--url') } : null;
     if (post && !post.guid) throw new Error('hubspot-record: a post needs --guid <broadcastGuid>');
     if (!email && !post) throw new Error('hubspot-record: give --email <id> [--url <link>], or --network <NETWORK> --guid <id> [--channel <id>] [--url <link>]');
     if (email && post) throw new Error('hubspot-record: record the email and each post in separate calls');
     const r = recordCreated(slug, { email, post });
-    console.log(`  recorded  ${[r.email && `email ${r.email.id}`, ...Object.entries(r.posts ?? {}).map(([n, p]) => `${n} ${p.id}`)].filter(Boolean).join(', ')}`);
+    console.log(`  recorded  ${[r.email && `email ${r.email.id}`, ...Object.entries(r.emails ?? {}).map(([k, m]) => `email ${k} ${m.id}`), ...Object.entries(r.posts ?? {}).map(([n, p]) => `${n} ${p.id}`)].filter(Boolean).join(', ')}`);
     if (loadHubspot(slug) && !validateHubspot(slug).errors.length) buildHubspot({ slug, brand: brandForFeature(slug), log: () => {} });
+  },
+
+  'hubspot-verify'() {
+    const slug = assertSlug(args[0]);
+    const file = args[1];
+    if (!file || !fs.existsSync(file)) throw new Error('hubspot-verify <slug> <content.json> [--key <key>]: save what HubSpot returned for the created email (its content, or its preview) to a file');
+    const key = option('--key') ?? 'email';
+    const { ok, problems, checked } = verifyEmail(slug, key, fs.readFileSync(file, 'utf8'));
+    console.log(`  checked  ${checked.texts} texts, ${checked.images} images${checked.settings.length ? `, ${checked.settings.join(', ')}` : ''}`);
+    problems.forEach((p) => console.log(`  differs  ${p}`));
+    console.log(ok ? `  ok       ${key} reads as planned` : `  FAIL     ${key}: ${problems.length} difference${problems.length === 1 ? '' : 's'} from the plan`);
+    if (!ok) process.exitCode = 1;
   },
 
   changelog() {

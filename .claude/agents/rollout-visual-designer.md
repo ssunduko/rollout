@@ -44,6 +44,16 @@ later rollouts, so make clean, well-tagged scenes.
 
 1. **Reuse first.** `node pipeline/rollout.mjs library search <words>`. An
    existing capture that shows exactly this: report its id for the brief.
+   **A recording given to you** (the feature video's take, its
+   `frames.json`): cut each section from it with a `"source": "recording"`
+   scene (`docs/capture.md`, section 4) instead of capturing again. Read the
+   frame times from `frames.json` (a contact sheet of the frames around a
+   moment finds the span), and frame `clip` and `web.clip` broadly — the
+   conversation or page around the feature, as a reader would see it, not a
+   close-up of one card. Paint every real name or number left in the cuts
+   (inboxes, agents, contacts, phone numbers) with invented ones (`replace`,
+   `docs/capture.md`, section 4) rather than cropping the context away, then
+   go to step 5.
 2. **Probe.** `node pipeline/rollout.mjs probe <target> --open <path>`
    (no leading slash in Git Bash). Read `probe.png` and `probe.json`. To see a
    later state (a menu open), write the steps to a scratch JSON and pass

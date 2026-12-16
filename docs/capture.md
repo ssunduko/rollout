@@ -158,6 +158,67 @@ Render: `node pipeline/rollout.mjs scene <id>` (cached by content; `--force`
 re-captures after the app changed). Debug visibly: `CAPTURE_HEADLESS=false`;
 keep the raw frames and the frame list next to the GIF: `CAPTURE_DEBUG=1`.
 
+## 4. A recording scene: frames recorded earlier
+
+When the feature was already recorded — a feature video's take keeps every
+screencast frame and a `frames.json` listing them (`[{ "ts": <seconds>,
+"file": <jpg> }]`) — a scene can cut a span of that recording instead of
+capturing again. Nothing signs in and nothing in the app is touched; the
+render makes the same `still.png`, `anim.gif` and framed `web.gif` as a
+capture, and the pages lay it out as one (`pipeline/recording.mjs`).
+
+```json
+{
+  "title": "Reminder settings saved (from the feature video)",
+  "feature": "smart-scheduling",
+  "source": "recording",
+  "frames": "C:/path/to/take/frames.json",
+  "from": 63.5,
+  "to": 74.0,
+  "clip": { "x": 290, "y": 120, "width": 760, "height": 600 },
+  "stillAt": 73.5,
+  "web": { "clip": { "x": 290, "y": 120, "width": 640, "height": 367 } }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `frames` | the recording's `frames.json`, absolute or relative to the repo root; frames that moved with it are found in its `frames/` folder |
+| `from`, `to` | the span, in seconds after the first frame (a frame is only written when the page repaints, so read the times from `frames.json`, not the finished video) |
+| `clip` | a rect in frame pixels; the PDF GIF and the still. Aim for `aspect` 1.26, as for a capture |
+| `stillAt` | the still's moment (default `to`) |
+| `web.clip` | the web cut, frame pixels, brought to 1180×676's shape (width and centre kept). Default: the canvas's shape centred on `clip` |
+| `maxGapMs` | gaps between frames (nothing repainted) are shortened to this (default `RECORDING_MAX_GAP_MS`, 1500) |
+| `holdEnd` | ms the last frame is held (default 1200) |
+| `scale` | frame pixels per CSS pixel (default 1). The still is written at `CAPTURE_SCALE` (upscaled from the frames), so slides and pages draw it like a capture's |
+| `replace` | boxes painted over real values in the frames, each with invented text (below) |
+
+A recording is not re-rendered, so a capture's text `replace`, `blur` and
+`hide` cannot reach it. Instead `replace` paints over the frames: each entry
+is a box in frame pixels filled with `fill` (default: the colour of its
+top-left pixel) and, with `text`, the invented value drawn at its left,
+centred on its height:
+
+```json
+"replace": [
+  { "x": 805, "y": 211, "width": 130, "height": 20, "fill": "#fef7df",
+    "text": "Front Desk Assistant", "font": "brand/<brand>/fonts/Inter-Regular.ttf",
+    "size": 13, "color": "#1f1f1f", "from": 108.4, "to": 118 }
+]
+```
+
+`font` is a TTF or OTF file (repo-relative or absolute; default
+`RECORDING_FONT`), `size` its pixel size (default 0.7 of the box's height),
+`color` the text colour (default `#1f2937`). `from` and `to` (seconds) limit
+the entry to the frames painted in that window, for text that moves when the
+page scrolls: give one entry per position. Match the app's own font, size
+and colour (zoom in on a frame), and check the cuts close up: a box that
+shows is a defect. Every real name or number in either cut — inbox, agent,
+contact, phone number — is replaced with an invented one that fits the
+business (`memory/rules.md`, "Invented names in captures"); crop only what
+the section doesn't need. The hash covers the scene, `frames.json` and the
+fonts, so a new take re-cuts on the next build.
+
 ## Live data: look, don't touch
 
 Captures run against a real account. Any step that sends, creates, edits or
